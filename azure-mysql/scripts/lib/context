@@ -1,0 +1,82 @@
+#!/bin/bash
+# Sourced by every action script: action ids, the server, and the service's database.
+# shellcheck disable=SC2034  # the variables are read by the scripts that source this file
+
+die() {
+  echo "ERROR: $*" >&2
+  exit 1
+}
+
+SERVICE_ID=$(echo "$CONTEXT" | jq -r '.service.id // empty')
+SERVICE_SLUG=$(echo "$CONTEXT" | jq -r '.service.slug // empty')
+ACTION_ID=$(echo "$CONTEXT" | jq -r '.id // empty')
+ACTION_TYPE=$(echo "$CONTEXT" | jq -r '.type // empty')
+LINK_ID=$(echo "$CONTEXT" | jq -r '.link.id // empty')
+[ -n "$SERVICE_ID" ] || die "service id missing from the action context"
+
+# --- The server: from the worker's environment --------------------------------
+MYSQL_HOST="${MYSQL_HOST:-}"
+MYSQL_PORT="${MYSQL_PORT:-3306}"
+[ -n "$MYSQL_HOST" ] || die "no MySQL server: set MYSQL_HOST on the worker (README, Configuration)"
+[ -n "${MYSQL_ADMIN_USERNAME:-}" ] || die "no admin user: set MYSQL_ADMIN_USERNAME on the worker"
+[ -n "${MYSQL_ADMIN_PASSWORD:-}" ] || die "no admin password: set MYSQL_ADMIN_PASSWORD on the worker (from a secret)"
+[[ "$MYSQL_HOST" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]] || die "invalid MYSQL_HOST '$MYSQL_HOST'"
+[[ "$MYSQL_PORT" =~ ^[0-9]{1,5}$ ]] || die "invalid MYSQL_PORT '$MYSQL_PORT'"
+MYSQL_ALLOW_ATTACH="${MYSQL_ALLOW_ATTACH:-true}"
+
+# --- The service's database ---------------------------------------------------
+# On the service create it comes from the action parameters. Afterwards it is read from the
+# stored service only, so an action carrying other attributes cannot point at another database.
+IS_SERVICE_CREATE=false
+if [ "$ACTION_TYPE" = "create" ] && [ -z "$LINK_ID" ]; then
+  IS_SERVICE_CREATE=true
+fi
+
+if [ "$IS_SERVICE_CREATE" = "true" ]; then
+  STORED='{}'
+  param() {
+    # Not `// null`: jq treats false as missing, and an explicit false must survive.
+    echo "$CONTEXT" | jq -c --arg k "$1" '[.parameters[$k], .parameters.attributes[$k]] | map(select(. != null)) | if length > 0 then .[0] else null end'
+  }
+  CREATE_DATABASE=$(param create_database | jq -r 'if . == null then true else . end')
+  DATABASE_NAME=$(param database_name | jq -r '. // ""')
+  COLLATION=$(param collation | jq -r '. // "utf8mb4_0900_ai_ci"')
+  if [ -z "$DATABASE_NAME" ]; then
+    # The service slug with underscores (MySQL identifiers here take no dashes), up to 64 chars.
+    DATABASE_NAME=$(printf '%s' "$SERVICE_SLUG" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_' '_' | sed 's/__*/_/g; s/^[^a-z]*//' | cut -c1-64 | sed 's/_*$//')
+  fi
+else
+  STORED_RAW=$(np service read --id "$SERVICE_ID" --format json) || die "could not read service $SERVICE_ID"
+  STORED=$(echo "$STORED_RAW" | jq -c '.attributes // {}') || die "could not parse the attributes of service $SERVICE_ID"
+  CREATE_DATABASE=$(echo "$STORED" | jq -r '.create_database // false')
+  DATABASE_NAME=$(echo "$STORED" | jq -r '.database_name // ""')
+  COLLATION=$(echo "$STORED" | jq -r '.collation // ""')
+fi
+
+export SERVICE_ID SERVICE_SLUG ACTION_ID ACTION_TYPE LINK_ID
+export MYSQL_HOST MYSQL_PORT CREATE_DATABASE DATABASE_NAME COLLATION
+
+validate_database() {
+  [[ "$DATABASE_NAME" =~ ^[A-Za-z][A-Za-z0-9_]{0,63}$ ]] ||
+    die "invalid database name '$DATABASE_NAME' (letters, digits and underscores, starting with a letter, up to 64)"
+  case "$(printf '%s' "$DATABASE_NAME" | tr '[:upper:]' '[:lower:]')" in
+    mysql | sys | information_schema | performance_schema) die "'$DATABASE_NAME' is a system database" ;;
+  esac
+}
+
+charset_of() {
+  case "$1" in
+    utf8mb4_*) echo utf8mb4 ;;
+    latin1_*) echo latin1 ;;
+    *) return 1 ;;
+  esac
+}
+
+# The MySQL user of a link: derived from the link id only, never from attributes, so an action
+# cannot point a link at another account. np_ + 29 characters = MySQL's 32-character limit.
+link_username() {
+  local id
+  id=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9' | cut -c1-29)
+  [ -n "$id" ] || die "cannot derive a MySQL user from link id '$1'"
+  printf 'np_%s' "$id"
+}

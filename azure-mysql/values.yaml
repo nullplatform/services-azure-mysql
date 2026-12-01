@@ -1,0 +1,26 @@
+# Azure MySQL service: static configuration, not shown in the UI. NEVER put a secret here:
+# the file is committed and baked into the image. The server and its admin credentials come
+# from the worker's environment (README, Configuration).
+
+# Privileges of each Connect permission, granted on the service's database only.
+privileges:
+  read:
+    - SELECT
+    - SHOW VIEW
+    - CREATE TEMPORARY TABLES
+    - EXECUTE
+  write:
+    - INSERT
+    - UPDATE
+    - DELETE
+  migrations:
+    - CREATE
+    - ALTER
+    - INDEX
+    - DROP
+    - REFERENCES
+    - CREATE VIEW
+    - CREATE ROUTINE
+    - ALTER ROUTINE
+    - TRIGGER
+    - EVENT

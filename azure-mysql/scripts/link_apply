@@ -1,0 +1,72 @@
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR
+# link: a MySQL user for this link with the chosen privileges on the service's database.
+# link-update: re-applies those privileges; with "Rotate password" checked, also a new password.
+# The connection reaches the application through the link's exported attributes.
+set -euo pipefail
+# shellcheck source=lib/context
+source "$SERVICE_PATH/scripts/lib/context"
+# shellcheck source=lib/mysql
+source "$SERVICE_PATH/scripts/lib/mysql"
+
+: "${LINK_ID:?LINK_ID is required}"
+[ -n "$DATABASE_NAME" ] || die "the service has no database yet; wait for its creation to finish"
+validate_database
+USERNAME=$(link_username "$LINK_ID")
+
+# Permissions are chosen on the link create and kept afterwards.
+if [ "$ACTION_TYPE" = "create" ]; then
+  PERMS=$(echo "$CONTEXT" | jq -c '.parameters.permissions // .parameters.attributes.permissions // {}')
+else
+  PERMS=$(echo "$CONTEXT" | jq -c '.link.attributes.permissions // {}')
+fi
+PERMS=$(echo "$PERMS" | jq -c '{read: (if .read == null then true else .read end),
+  write: (.write // false), migrations: (.migrations // false)}')
+echo "$PERMS" | jq -e 'all(.[]; type == "boolean")' >/dev/null || die "permissions must be booleans"
+echo "$PERMS" | jq -e 'any(.[]; .)' >/dev/null || die "choose at least one of Read, Write or Migrations"
+
+PRIVILEGES='[]'
+for group in read write migrations; do
+  if [ "$(echo "$PERMS" | jq -r ".$group")" = "true" ]; then
+    PRIVILEGES=$(jq -c -n --argjson a "$PRIVILEGES" --argjson b "$(yq -o=json -I=0 ".privileges.$group // []" "$SERVICE_PATH/values.yaml")" '$a + $b | unique')
+  fi
+done
+echo "$PRIVILEGES" | jq -e 'length > 0 and all(.[]; test("^[A-Z]+( [A-Z]+)*$"))' >/dev/null ||
+  die "values.yaml privileges must be MySQL privilege names in upper case"
+
+ROTATE=$(echo "$CONTEXT" | jq -r '.parameters.rotate_password // .parameters.attributes.rotate_password // false')
+admin_ping || die "cannot connect to $MYSQL_HOST as $MYSQL_ADMIN_USERNAME"
+
+# A new password on create and when asked; also when the user went missing, since the
+# current password cannot be recovered.
+NEW_PASSWORD=""
+if [ "$ACTION_TYPE" = "create" ] || [ "$ROTATE" = "true" ] || ! user_exists "$USERNAME"; then
+  NEW_PASSWORD=$(generate_password)
+  set_user_password "$USERNAME" "$NEW_PASSWORD"
+fi
+grant_exactly "$USERNAME" "$DATABASE_NAME" "$PRIVILEGES"
+echo "link=$LINK_ID user=$USERNAME database=$DATABASE_NAME privileges=$(echo "$PRIVILEGES" | jq -r 'join(",")') new_password=$([ -n "$NEW_PASSWORD" ] && echo yes || echo no)"
+
+if [ -n "$NEW_PASSWORD" ]; then
+  app_ping "$USERNAME" "$NEW_PASSWORD" "$DATABASE_NAME" || die "the new user cannot connect to $DATABASE_NAME"
+  echo "Test connection as $USERNAME: ok"
+fi
+
+# Without a new password nothing exposed changed. The link is only patched with a new password,
+# and then with every attribute: whether a patch merges or replaces attributes is not documented,
+# and a replace without mysql_password would drop the application's password.
+if [ -z "$NEW_PASSWORD" ]; then
+  echo "Privileges reconciled; password unchanged"
+  exit 0
+fi
+
+ATTRS=$(jq -n \
+  --argjson permissions "$PERMS" \
+  --arg host "$MYSQL_HOST" --arg port "$MYSQL_PORT" --arg database "$DATABASE_NAME" \
+  --arg username "$USERNAME" --arg password "$NEW_PASSWORD" \
+  '{permissions: $permissions, rotate_password: false,
+    mysql_host: $host, mysql_port: $port, mysql_database: $database, mysql_username: $username,
+    mysql_password: $password,
+    mysql_jdbc_url: "jdbc:mysql://\($host):\($port)/\($database)?sslMode=VERIFY_IDENTITY"}')
+np link patch --id "$LINK_ID" --body "$(jq -n --argjson attrs "$ATTRS" '{attributes: $attrs}')" >/dev/null
+echo "New password stored on the link: redeploy the application to pick it up"

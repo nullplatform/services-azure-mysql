@@ -1,0 +1,45 @@
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR
+# create: creates the database, or attaches one that already exists, and stores it on the service.
+set -euo pipefail
+# shellcheck source=lib/context
+source "$SERVICE_PATH/scripts/lib/context"
+# shellcheck source=lib/mysql
+source "$SERVICE_PATH/scripts/lib/mysql"
+
+validate_database
+if [ "$CREATE_DATABASE" = "true" ]; then
+  CHARACTER_SET=$(charset_of "$COLLATION") || die "unsupported collation '$COLLATION'"
+  [[ "$COLLATION" =~ ^[a-z0-9_]+$ ]] || die "invalid collation '$COLLATION'"
+else
+  [ "$MYSQL_ALLOW_ATTACH" = "true" ] || die "attaching existing databases is disabled on this installation (MYSQL_ALLOW_ATTACH)"
+fi
+echo "service=$SERVICE_ID database=$DATABASE_NAME create=$CREATE_DATABASE server=$MYSQL_HOST"
+
+admin_ping || die "cannot connect to $MYSQL_HOST as $MYSQL_ADMIN_USERNAME"
+
+if [ "$CREATE_DATABASE" = "true" ]; then
+  # Never adopt an existing database on create: it belongs to someone else.
+  ! database_exists "$DATABASE_NAME" ||
+    die "database '$DATABASE_NAME' already exists on $MYSQL_HOST; choose another name, or turn off Create database to attach it"
+  admin_sql "CREATE DATABASE \`$DATABASE_NAME\` CHARACTER SET $CHARACTER_SET COLLATE $COLLATION"
+  echo "Created database $DATABASE_NAME ($CHARACTER_SET / $COLLATION)"
+else
+  database_exists "$DATABASE_NAME" ||
+    die "database '$DATABASE_NAME' does not exist on $MYSQL_HOST; create it first, or turn on Create database"
+  CHARACTER_SET=$(admin_sql "SELECT DEFAULT_CHARACTER_SET_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='$DATABASE_NAME'")
+  COLLATION=$(admin_sql "SELECT DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME='$DATABASE_NAME'")
+  echo "Attached existing database $DATABASE_NAME"
+fi
+
+ATTRIBUTES=$(jq -n \
+  --argjson create_database "$CREATE_DATABASE" \
+  --arg database_name "$DATABASE_NAME" \
+  --arg collation "$COLLATION" \
+  --arg character_set "$CHARACTER_SET" \
+  --arg hostname "$MYSQL_HOST" \
+  --argjson port "$MYSQL_PORT" \
+  '{create_database: $create_database, database_name: $database_name, collation: $collation,
+    character_set: $character_set, hostname: $hostname, port: $port}')
+np service patch --id "$SERVICE_ID" --body "$(jq -n --argjson attrs "$ATTRIBUTES" '{attributes: $attrs}')" >/dev/null
+echo "Service attributes stored"
