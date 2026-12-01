@@ -10,7 +10,7 @@ databases.
 | Capability | Notes |
 | :---- | :---- |
 | Create | `CREATE DATABASE` with the chosen collation (character set derived). Refused if the database already exists: the service never adopts someone else's database by accident |
-| Attach | **Create database** off: registers a database that already exists on the server, e.g. to bring an existing application under nullplatform. System databases are refused; an installation can turn attaching off (`MYSQL_ALLOW_ATTACH=false`) |
+| Attach | **Create database** off: registers a database that already exists on the server, e.g. to bring an existing application under nullplatform. **Off unless the installation enables it** (`MYSQL_ALLOW_ATTACH=true`), because it hands an existing database, and through links its data, to whoever creates the service; `MYSQL_ATTACH_ALLOWED` limits it to matching names. System databases are always refused |
 | Name | Given at creation, or derived from the service slug (`orders-db` → `orders_db`). Letters, digits and underscores, up to 64. Fixed after creation |
 | Delete | Refused while applications are linked. **Keeps the database and its data**: drop it by hand if it has to go |
 | Test Connection from Admin | Custom action: connects as the admin and checks that the database exists |
@@ -73,7 +73,8 @@ The worker's environment, set by the organization when installing (see below):
 | `MYSQL_PORT` | no, `3306` | Its port |
 | `MYSQL_ADMIN_USERNAME` | yes | A user that can create databases and users and grant privileges |
 | `MYSQL_ADMIN_PASSWORD` | yes | Its password. Pass it from a Kubernetes secret, never in plain values |
-| `MYSQL_ALLOW_ATTACH` | no, `true` | `false` refuses services that attach an existing database |
+| `MYSQL_ALLOW_ATTACH` | no, `false` | `true` lets services attach an existing database. Anyone who can create the service can then reach any attachable database: narrow it with `MYSQL_ATTACH_ALLOWED` |
+| `MYSQL_ATTACH_ALLOWED` | no | Extended regex the whole database name must match to be attached, e.g. `legacy_[a-z0-9_]+` |
 | `MYSQL_SSL_CA` | no | A CA bundle path, if the image's CA bundle does not cover the server's certificate |
 
 Connections always use TLS and verify the server's certificate and hostname. Credentials reach the client

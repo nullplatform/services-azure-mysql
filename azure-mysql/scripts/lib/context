@@ -22,7 +22,11 @@ MYSQL_PORT="${MYSQL_PORT:-3306}"
 [ -n "${MYSQL_ADMIN_PASSWORD:-}" ] || die "no admin password: set MYSQL_ADMIN_PASSWORD on the worker (from a secret)"
 [[ "$MYSQL_HOST" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$ ]] || die "invalid MYSQL_HOST '$MYSQL_HOST'"
 [[ "$MYSQL_PORT" =~ ^[0-9]{1,5}$ ]] || die "invalid MYSQL_PORT '$MYSQL_PORT'"
-MYSQL_ALLOW_ATTACH="${MYSQL_ALLOW_ATTACH:-true}"
+# Attaching hands an existing database to whoever creates the service, so it fails closed: off
+# unless the installation turns it on, and then limited to MYSQL_ATTACH_ALLOWED (an ERE matched
+# against the whole name) when set.
+MYSQL_ALLOW_ATTACH="${MYSQL_ALLOW_ATTACH:-false}"
+MYSQL_ATTACH_ALLOWED="${MYSQL_ATTACH_ALLOWED:-}"
 
 # --- The service's database ---------------------------------------------------
 # On the service create it comes from the action parameters. Afterwards it is read from the

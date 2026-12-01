@@ -12,7 +12,12 @@ if [ "$CREATE_DATABASE" = "true" ]; then
   CHARACTER_SET=$(charset_of "$COLLATION") || die "unsupported collation '$COLLATION'"
   [[ "$COLLATION" =~ ^[a-z0-9_]+$ ]] || die "invalid collation '$COLLATION'"
 else
-  [ "$MYSQL_ALLOW_ATTACH" = "true" ] || die "attaching existing databases is disabled on this installation (MYSQL_ALLOW_ATTACH)"
+  [ "$MYSQL_ALLOW_ATTACH" = "true" ] ||
+    die "attaching existing databases is disabled on this installation (set MYSQL_ALLOW_ATTACH=true on the worker)"
+  if [ -n "$MYSQL_ATTACH_ALLOWED" ]; then
+    [[ "$DATABASE_NAME" =~ ^($MYSQL_ATTACH_ALLOWED)$ ]] ||
+      die "database '$DATABASE_NAME' is not attachable on this installation (MYSQL_ATTACH_ALLOWED)"
+  fi
 fi
 echo "service=$SERVICE_ID database=$DATABASE_NAME create=$CREATE_DATABASE server=$MYSQL_HOST"
 

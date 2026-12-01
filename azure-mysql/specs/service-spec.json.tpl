@@ -22,7 +22,7 @@
         "create_database": {
           "type": "boolean",
           "title": "Create database",
-          "description": "On: create the database. Off: attach a database that already exists on the server (it is never dropped by this service)",
+          "description": "On: create the database. Off: attach a database that already exists on the server, only if the installation allows it (it is never dropped by this service)",
           "default": true,
           "editableOn": ["create"],
           "visibleOn": ["create", "read"],
