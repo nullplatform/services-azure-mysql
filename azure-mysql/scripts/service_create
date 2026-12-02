@@ -24,6 +24,8 @@ echo "service=$SERVICE_ID database=$DATABASE_NAME create=$CREATE_DATABASE server
 admin_ping || die "cannot connect to $MYSQL_HOST as $MYSQL_ADMIN_USERNAME"
 
 if [ "$CREATE_DATABASE" = "true" ]; then
+  [ "$(admin_sql "SELECT COUNT(*) FROM information_schema.COLLATIONS WHERE COLLATION_NAME='$COLLATION'")" != "0" ] ||
+    die "collation '$COLLATION' is not available on $MYSQL_HOST (MySQL $(admin_sql "SELECT VERSION()")); utf8mb4_0900_* needs MySQL 8.0, choose utf8mb4_unicode_ci"
   # Never adopt an existing database on create: it belongs to someone else.
   ! database_exists "$DATABASE_NAME" ||
     die "database '$DATABASE_NAME' already exists on $MYSQL_HOST; choose another name, or turn off Create database to attach it"

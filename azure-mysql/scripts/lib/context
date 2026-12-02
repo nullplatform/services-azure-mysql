@@ -44,7 +44,7 @@ if [ "$IS_SERVICE_CREATE" = "true" ]; then
   }
   CREATE_DATABASE=$(param create_database | jq -r 'if . == null then true else . end')
   DATABASE_NAME=$(param database_name | jq -r '. // ""')
-  COLLATION=$(param collation | jq -r '. // "utf8mb4_0900_ai_ci"')
+  COLLATION=$(param collation | jq -r '. // "utf8mb4_unicode_ci"')
   if [ -z "$DATABASE_NAME" ]; then
     # The service slug with underscores (MySQL identifiers here take no dashes), up to 64 chars.
     DATABASE_NAME=$(printf '%s' "$SERVICE_SLUG" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9_' '_' | sed 's/__*/_/g; s/^[^a-z]*//' | cut -c1-64 | sed 's/_*$//')

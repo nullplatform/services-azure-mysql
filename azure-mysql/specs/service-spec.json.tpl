@@ -40,9 +40,9 @@
         "collation": {
           "type": "string",
           "title": "Collation",
-          "description": "Collation of a new database (ignored when attaching). The character set follows from it",
+          "description": "Collation of a new database (ignored when attaching). The character set follows from it. The utf8mb4_0900_* collations need MySQL 8.0",
           "enum": ["utf8mb4_0900_ai_ci", "utf8mb4_unicode_ci", "utf8mb4_general_ci", "utf8mb4_bin", "latin1_swedish_ci"],
-          "default": "utf8mb4_0900_ai_ci",
+          "default": "utf8mb4_unicode_ci",
           "editableOn": ["create"],
           "visibleOn": ["create", "read"],
           "order": 3
