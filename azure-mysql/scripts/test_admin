@@ -1,0 +1,20 @@
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR
+# test-connection-from-admin: the admin can connect and the service's database exists.
+set -euo pipefail
+# shellcheck source=lib/context
+source "$SERVICE_PATH/scripts/lib/context"
+# shellcheck source=lib/mysql
+source "$SERVICE_PATH/scripts/lib/mysql"
+
+validate_database
+if admin_ping && database_exists "$DATABASE_NAME"; then
+  STATUS="ok: connected to $MYSQL_HOST as $MYSQL_ADMIN_USERNAME, database $DATABASE_NAME exists"
+  RC=0
+else
+  STATUS="failed: cannot connect to $MYSQL_HOST as $MYSQL_ADMIN_USERNAME, or database $DATABASE_NAME is missing"
+  RC=1
+fi
+echo "$STATUS"
+np service action update --results "$(jq -n --arg s "$STATUS" '{status: $s}')" >/dev/null
+exit "$RC"

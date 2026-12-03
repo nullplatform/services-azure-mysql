@@ -1,0 +1,10 @@
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR
+# delete: refuses while applications are linked. The database itself is kept: this service
+# never drops databases (drop it by hand if it has to go).
+set -euo pipefail
+# shellcheck source=lib/context
+source "$SERVICE_PATH/scripts/lib/context"
+
+"$SERVICE_PATH/scripts/assert_no_links"
+echo "Service $SERVICE_ID removed; database '${DATABASE_NAME:-?}' kept on $MYSQL_HOST"

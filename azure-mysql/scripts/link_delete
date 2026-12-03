@@ -1,0 +1,14 @@
+#!/bin/bash
+# shellcheck source-path=SCRIPTDIR
+# unlink: drops this link's MySQL user. The database and its data stay.
+set -euo pipefail
+# shellcheck source=lib/context
+source "$SERVICE_PATH/scripts/lib/context"
+# shellcheck source=lib/mysql
+source "$SERVICE_PATH/scripts/lib/mysql"
+
+: "${LINK_ID:?LINK_ID is required}"
+USERNAME=$(link_username "$LINK_ID")
+admin_ping || die "cannot connect to $MYSQL_HOST as $MYSQL_ADMIN_USERNAME"
+admin_sql "DROP USER IF EXISTS '$USERNAME'@'%'"
+echo "Dropped MySQL user $USERNAME"
