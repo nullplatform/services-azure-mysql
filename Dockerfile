@@ -2,7 +2,7 @@
 # Worker image: the bridge runs the entrypoint on every action. This image adds the MariaDB
 # client (talks to Azure Database for MySQL over TLS) and yq (scripts read values.yaml).
 # bash, jq, np, curl and the CA bundle ship in the base.
-FROM public.ecr.aws/nullplatform/scopes/worker-bridge:2.0.7
+FROM public.ecr.aws/nullplatform/scopes/worker-bridge:2.0.9
 
 RUN apk add --no-cache mariadb-client yq-go
 
